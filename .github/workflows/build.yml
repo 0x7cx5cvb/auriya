@@ -7,6 +7,7 @@ env:
   CARGO_TERM_COLOR: always
   BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
   CHAT_ID: ${{ secrets.CHAT_ID }}
+  KEYSTORES_TOKEN: ${{ secrets.KEYSTORES_SSH_KEY }}
 
 jobs:
   setup:
@@ -77,11 +78,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-tools
       - uses: actions/checkout@v7
+        if: ${{ env.KEYSTORES_TOKEN != '' }}
         with:
           repository: pavelc4/keystores
-          token: ${{ secrets.KEYSTORES_SSH_KEY }}
+          token: ${{ env.KEYSTORES_TOKEN }}
           path: keystores-private
       - name: Setup Signing Config
+        if: ${{ env.KEYSTORES_TOKEN != '' }}
         run: |
           cat > android/signing.properties << EOF
           KEYSTORE_PATH=${{ github.workspace }}/keystores-private/auriya.keystore
