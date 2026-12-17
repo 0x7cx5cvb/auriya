@@ -1,6 +1,7 @@
 use auriya::core::policy::{
     PolicyContext, PolicyDecision, PolicyEngine, PowerSnapshot, SystemSnapshot,
 };
+use auriya::core::profile::ProfileMode;
 
 #[test]
 fn test_decide_powersave_when_screen_off() {
@@ -20,6 +21,7 @@ fn test_decide_powersave_when_screen_off() {
         is_whitelisted: true,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -46,6 +48,7 @@ fn test_decide_powersave_when_battery_saver_unwhitelisted() {
         is_whitelisted: false,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -75,6 +78,7 @@ fn test_decide_battery_saver_does_not_lock_whitelisted_game() {
         is_whitelisted: true,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -105,6 +109,7 @@ fn test_decide_no_foreground() {
         is_whitelisted: false,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -131,6 +136,7 @@ fn test_decide_non_whitelisted() {
         is_whitelisted: false,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -163,6 +169,7 @@ fn test_decide_enter_game() {
         is_whitelisted: true,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -194,6 +201,7 @@ fn test_decide_same_app_unwhitelisted_monitored() {
         is_whitelisted: false,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -221,6 +229,7 @@ fn test_decide_same_app_whitelisted_fas() {
         is_whitelisted: true,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -248,6 +257,7 @@ fn test_decide_same_app_whitelisted_monitor_when_fas_disabled() {
         is_whitelisted: true,
         fas_enabled: false,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -275,6 +285,7 @@ fn test_decide_same_app_dead_pid() {
         is_whitelisted: false,
         fas_enabled: true,
         fas_available: true,
+        active_mode: ProfileMode::Balance,
     };
 
     assert_eq!(
@@ -285,6 +296,124 @@ fn test_decide_same_app_dead_pid() {
             pids: &[999],
             reason: "process dead",
         }
+    );
+}
+
+#[test]
+fn test_decide_user_performance_wins_over_battery_saver() {
+    let snapshot = SystemSnapshot {
+        power: PowerSnapshot {
+            screen_awake: true,
+            battery_saver: true,
+        },
+        foreground_pkg: Some("com.android.chrome"),
+        focused_pid: Some(1234),
+        package_pids: &[1234],
+        is_pid_valid: true,
+        is_floating: false,
+    };
+    let ctx = PolicyContext {
+        last_pkg: None,
+        is_whitelisted: false,
+        fas_enabled: true,
+        fas_available: true,
+        active_mode: ProfileMode::Performance,
+    };
+
+    assert_eq!(
+        PolicyEngine::evaluate(&snapshot, &ctx),
+        PolicyDecision::NonWhitelisted {
+            pkg: "com.android.chrome",
+            pid: Some(1234),
+            pids: &[1234],
+            reason: "not whitelisted",
+        }
+    );
+}
+
+#[test]
+fn test_decide_user_fast_wins_over_battery_saver() {
+    let snapshot = SystemSnapshot {
+        power: PowerSnapshot {
+            screen_awake: true,
+            battery_saver: true,
+        },
+        foreground_pkg: Some("com.android.chrome"),
+        focused_pid: Some(1234),
+        package_pids: &[1234],
+        is_pid_valid: true,
+        is_floating: false,
+    };
+    let ctx = PolicyContext {
+        last_pkg: None,
+        is_whitelisted: false,
+        fas_enabled: true,
+        fas_available: true,
+        active_mode: ProfileMode::Fast,
+    };
+
+    assert_eq!(
+        PolicyEngine::evaluate(&snapshot, &ctx),
+        PolicyDecision::NonWhitelisted {
+            pkg: "com.android.chrome",
+            pid: Some(1234),
+            pids: &[1234],
+            reason: "not whitelisted",
+        }
+    );
+}
+
+#[test]
+fn test_decide_battery_saver_keeps_balance_powersave() {
+    let snapshot = SystemSnapshot {
+        power: PowerSnapshot {
+            screen_awake: true,
+            battery_saver: true,
+        },
+        foreground_pkg: Some("com.android.chrome"),
+        focused_pid: Some(1234),
+        package_pids: &[1234],
+        is_pid_valid: true,
+        is_floating: false,
+    };
+    let ctx = PolicyContext {
+        last_pkg: None,
+        is_whitelisted: false,
+        fas_enabled: true,
+        fas_available: true,
+        active_mode: ProfileMode::Balance,
+    };
+
+    assert_eq!(
+        PolicyEngine::evaluate(&snapshot, &ctx),
+        PolicyDecision::Powersave
+    );
+}
+
+#[test]
+fn test_decide_screen_off_overrides_user_performance() {
+    let snapshot = SystemSnapshot {
+        power: PowerSnapshot {
+            screen_awake: false,
+            battery_saver: false,
+        },
+        foreground_pkg: None,
+        focused_pid: None,
+        package_pids: &[],
+        is_pid_valid: false,
+        is_floating: false,
+    };
+    let ctx = PolicyContext {
+        last_pkg: None,
+        is_whitelisted: false,
+        fas_enabled: true,
+        fas_available: true,
+        active_mode: ProfileMode::Performance,
+    };
+
+    assert_eq!(
+        PolicyEngine::evaluate(&snapshot, &ctx),
+        PolicyDecision::Powersave
     );
 }
 

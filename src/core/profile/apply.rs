@@ -29,7 +29,10 @@ pub fn apply_performance_with_config(
 
     paths::online_all_cores_cached();
     paths::set_governor_cached(governor);
-    cpu::enable_boost()?;
+    // Optional sysfs knobs must never abort the whole profile selection: a
+    // missing boost module or GPU node used to fail apply_performance() and
+    // leave the daemon stuck on the previous (often Powersave) profile.
+    warn_on_err(cpu::enable_boost(), "enable CPU boost");
     let soc_type = soc::detect_soc();
     debug!(target: "auriya::profile", "Detected SoC: {}", soc_type);
 
@@ -43,7 +46,7 @@ pub fn apply_performance_with_config(
         _ => tracing::debug!(target: "auriya::profile", "No vendor tweaks for: {}", soc_type),
     }
 
-    gpu::set_performance_mode()?;
+    warn_on_err(gpu::set_performance_mode(), "set GPU performance mode");
     warn_on_err(
         touchpanel::enable_game_mode(),
         "enable touchpanel game mode",
@@ -54,8 +57,11 @@ pub fn apply_performance_with_config(
     warn_on_err(memory::adjust_for_gaming(), "apply gaming memory settings");
 
     if let Some(game_pid) = pid {
-        cpu::set_game_affinity_dynamic(game_pid, "performance")?;
-        cpu::set_process_priority(game_pid)?;
+        warn_on_err(
+            cpu::set_game_affinity_dynamic(game_pid, "performance"),
+            "set game affinity",
+        );
+        warn_on_err(cpu::set_process_priority(game_pid), "set game priority");
     }
 
     let _ = enable_dnd;
@@ -85,7 +91,7 @@ pub fn apply_balance_with_dnd(governor: &str, enable_dnd: bool) -> Result<()> {
 
     paths::online_all_cores_cached();
     paths::set_governor_cached(governor);
-    cpu::disable_boost()?;
+    warn_on_err(cpu::disable_boost(), "disable CPU boost");
 
     let soc_type = soc::detect_soc();
     match soc_type {
@@ -97,7 +103,7 @@ pub fn apply_balance_with_dnd(governor: &str, enable_dnd: bool) -> Result<()> {
         }
         _ => {}
     }
-    gpu::set_balanced_mode()?;
+    warn_on_err(gpu::set_balanced_mode(), "set GPU balanced mode");
     warn_on_err(
         touchpanel::disable_game_mode(),
         "disable touchpanel game mode",
@@ -168,7 +174,7 @@ pub fn apply_powersave_with_dnd(enable_dnd: bool) -> Result<()> {
         .or_else(|| available.first().map(|s| s.as_str()))
         .unwrap_or("schedutil");
     paths::set_governor_cached(gov);
-    cpu::disable_boost()?;
+    warn_on_err(cpu::disable_boost(), "disable CPU boost");
 
     let soc_type = soc::detect_soc();
     match soc_type {
@@ -180,7 +186,7 @@ pub fn apply_powersave_with_dnd(enable_dnd: bool) -> Result<()> {
         }
         _ => {}
     }
-    gpu::set_powersave_mode()?;
+    warn_on_err(gpu::set_powersave_mode(), "set GPU powersave mode");
     warn_on_err(
         touchpanel::disable_game_mode(),
         "disable touchpanel game mode",

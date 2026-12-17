@@ -6,6 +6,12 @@ use std::collections::BTreeSet;
 
 impl DaemonContext {
     /// Apply profile mode with concurrency protection.
+    ///
+    /// The selection is committed to `active_mode` before the hardware pass so
+    /// a single missing sysfs node or failing actuator can never leave the
+    /// daemon stuck on the previous profile (for example Powersave). The mode
+    /// is also persisted to `settings.toml` so a restart keeps the user's
+    /// realtime choice.
     pub fn set_profile(&self, mode: ProfileMode) -> Result<String> {
         let _profile_guard = self
             .profile_lock
@@ -17,20 +23,37 @@ impl DaemonContext {
             .map(|s| s.as_str())
             .unwrap_or("schedutil");
 
+        // Commit the mode first: the user's realtime selection must stick even
+        // when one of the hardware actuators is unavailable on this device.
+        if let Ok(mut m) = self.active_mode.write() {
+            *m = mode;
+        }
+        if let Err(e) = crate::core::config::persist_default_mode(mode) {
+            tracing::warn!(
+                target: "auriya::ipc",
+                "Failed to persist profile {mode:?}: {e:#}"
+            );
+        }
+
         let r = match mode {
             ProfileMode::Performance => crate::core::profile::apply_performance(),
             ProfileMode::Balance => crate::core::profile::apply_balance(balance_gov),
             ProfileMode::Powersave => crate::core::profile::apply_powersave(),
             ProfileMode::Fast => crate::core::profile::apply_fast(),
         };
-        if r.is_ok()
-            && let Ok(mut m) = self.active_mode.write()
-        {
-            *m = mode;
-        }
         match r {
-            Ok(_) => Ok(format!("OK SET_PROFILE {mode:?}\n")),
-            Err(e) => Ok(format!("ERR SET_PROFILE {e:?}\n")),
+            Ok(()) => Ok(format!("OK SET_PROFILE {mode:?}\n")),
+            Err(e) => {
+                // active_mode is already updated, and the next daemon tick
+                // re-applies it via apply_default_profile. Return OK so callers
+                // (app/CLI) don't revert their optimistic selection.
+                tracing::error!(
+                    target: "auriya::ipc",
+                    ?e,
+                    "SET_PROFILE {mode:?} committed with hardware errors"
+                );
+                Ok(format!("OK SET_PROFILE {mode:?}\n"))
+            }
         }
     }
 

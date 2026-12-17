@@ -244,6 +244,51 @@ impl Default for FasConfig {
     }
 }
 
+/// Persist a runtime profile selection into `settings.toml` as
+/// `daemon.default_mode`, preserving every other section and value.
+///
+/// Written to a sibling temp file and renamed into place so a crash or power
+/// loss mid-write cannot leave a truncated settings file. Refuses to overwrite
+/// a file that exists but fails to parse; a corrupted config is not silently
+/// replaced with defaults by a profile click.
+pub fn persist_default_mode(mode: crate::core::profile::ProfileMode) -> Result<()> {
+    let path = crate::core::config::settings_path();
+    let mut settings = if path.exists() {
+        let content =
+            std::fs::read_to_string(&path).context(format!("Failed to read {}", path.display()))?;
+        let sanitized = crate::core::config::sanitize_toml_content(&path, &content);
+        toml::from_str(&sanitized).with_context(|| {
+            format!(
+                "Refusing to overwrite unparseable {} while persisting profile",
+                path.display()
+            )
+        })?
+    } else {
+        Settings::default()
+    };
+
+    let mode_str = mode.as_str();
+    if settings.daemon.default_mode == mode_str && path.exists() {
+        return Ok(());
+    }
+    settings.daemon.default_mode = mode_str.to_string();
+    // Keep FAS's startup profile in sync with the user's global selection.
+    settings.fas.default_mode = mode_str.to_string();
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create {}", parent.display()))?;
+    }
+    let serialized = toml::to_string_pretty(&settings)
+        .context("Failed to serialize settings for profile persistence")?;
+    let tmp = path.with_extension("toml.tmp");
+    std::fs::write(&tmp, serialized)
+        .with_context(|| format!("Failed to write {}", tmp.display()))?;
+    std::fs::rename(&tmp, &path)
+        .with_context(|| format!("Failed to replace {}", path.display()))?;
+    Ok(())
+}
+
 impl Settings {
     pub fn load<P: AsRef<Path>>(path: P) -> Result<Self> {
         let path = path.as_ref();

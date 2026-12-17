@@ -123,6 +123,7 @@ fn test_rapid_app_switching_stability() {
             is_whitelisted,
             fas_enabled: true,
             fas_available: true,
+            active_mode: ProfileMode::Balance,
         };
 
         let decision = PolicyEngine::evaluate(&snapshot, &ctx);

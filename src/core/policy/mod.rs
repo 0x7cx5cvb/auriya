@@ -7,6 +7,8 @@
 //! Zero-allocation: uses borrowed slices and string references.
 //! Pure: contains no I/O, tokio, Binder, or sysfs dependencies.
 
+use crate::core::profile::ProfileMode;
+
 /// Subset of power state consumed by the policy tick.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PowerSnapshot {
@@ -32,6 +34,10 @@ pub struct PolicyContext<'p> {
     pub is_whitelisted: bool,
     pub fas_enabled: bool,
     pub fas_available: bool,
+    /// Profile currently selected by the user (runtime SET_PROFILE or the
+    /// persisted `daemon.default_mode`). Battery-saver powersave must not
+    /// override an explicit Performance/Fast selection.
+    pub active_mode: ProfileMode,
 }
 
 /// Operational action determined by the policy engine.
@@ -76,8 +82,14 @@ impl PolicyEngine {
             return PolicyDecision::NoForeground;
         };
 
-        // 2. Battery saver: apply powersave unless a whitelisted game is actively running.
-        if snapshot.power.battery_saver && !ctx.is_whitelisted {
+        // 2. Battery saver may only drop the automatic Balance/Powersave
+        // profiles further. An explicit Performance or Fast selection from the
+        // user is realtime intent and must win over the OS battery-saver flag,
+        // otherwise the next tick silently reverts the profile to Powersave.
+        if snapshot.power.battery_saver
+            && !ctx.is_whitelisted
+            && matches!(ctx.active_mode, ProfileMode::Balance | ProfileMode::Powersave)
+        {
             return PolicyDecision::Powersave;
         }
 

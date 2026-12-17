@@ -334,7 +334,9 @@ impl Daemon {
                 "fast" | "fas" | "4" => ProfileMode::Fast,
                 _ => ProfileMode::Performance,
             })
-            .unwrap_or(ProfileMode::Performance);
+            // No per-game override: honour the user's global selection instead
+            // of hard-coding Performance, so Balance/Powersave survive game entry.
+            .unwrap_or_else(|| self.default_mode());
 
         let primary_pid = match pids.first().copied() {
             Some(p) => Some(p),

@@ -321,12 +321,18 @@ impl Daemon {
                     .parse::<ProfileMode>()
                     .unwrap_or(ProfileMode::Balance);
 
-                if self.default_mode != new_default_mode {
-                    debug!(target: "auriya::daemon", "Settings reloaded. New default mode: {:?} → {:?}", self.default_mode, new_default_mode);
+                let current_active = self.default_mode();
+                if current_active != new_default_mode {
+                    debug!(target: "auriya::daemon", "Settings reloaded. New default mode: {:?} → {:?}", current_active, new_default_mode);
                     self.default_mode = new_default_mode;
+                    if let Ok(mut m) = self.active_mode.write() {
+                        *m = new_default_mode;
+                    }
                     if !self.is_in_game_session() {
                         self.last.profile_mode = None;
                     }
+                    self.last_fas_tuning_mode = None;
+                    self.last_fps_config = None;
                 }
 
                 let new_interval = new_settings.daemon.check_interval_ms.max(100);
@@ -493,6 +499,23 @@ impl Daemon {
         self.invalidate_tick_fps();
         self.tick_count = self.tick_count.wrapping_add(1);
         debug!(target: "auriya::daemon", "Tick #{}", self.tick_count);
+
+        // IPC SET_PROFILE writes `active_mode` directly. Pick up the realtime
+        // selection here, invalidate the applied-profile cache so policy/FAS
+        // re-evaluate against it, and let the next decision re-apply cleanly.
+        let requested_mode = self.default_mode();
+        if self.default_mode != requested_mode {
+            debug!(
+                target: "auriya::daemon",
+                "Realtime profile change: {:?} → {:?}",
+                self.default_mode,
+                requested_mode
+            );
+            self.default_mode = requested_mode;
+            self.last.profile_mode = None;
+            self.last_fas_tuning_mode = None;
+            self.last_fps_config = None;
+        }
 
         let gamelist = match self.shared_gamelist.read() {
             Ok(g) => Arc::clone(&g),
