@@ -64,9 +64,11 @@ jobs:
             sed -i "0,/^version = .*/s//version = \"$VERSION\"/" Cargo.toml
             sed -i "/name = \"auriya\"/{n;s/version = \".*\"/version = \"$VERSION\"/}" Cargo.lock
 
+            # Annotated tags need a committer identity even when no bump commit is made.
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+
             if ! git diff --quiet -- Cargo.toml Cargo.lock; then
-              git config user.name "github-actions[bot]"
-              git config user.email "github-actions[bot]@users.noreply.github.com"
               git add Cargo.toml Cargo.lock
               git commit -m "chore(release): bump version to $TAG"
             else
